@@ -2,8 +2,9 @@ package ui
 
 import (
 	"context"
-	"embed"
 	"html/template"
+	"io"
+	"io/fs"
 	"path"
 	"strings"
 )
@@ -43,7 +44,10 @@ func (c *CtxConstructor) NewContext(ctx context.Context, data interface{}) *Temp
 }
 
 type managerOptions struct {
-	dataResolvers map[string]DataResolver
+	dataResolvers           map[string]DataResolver
+	baseHandlebarsTemplates []string
+	baseJavascriptFiles     []string
+	baseTemplates           []string
 }
 
 type ManagerOption func(*managerOptions)
@@ -54,16 +58,43 @@ func WithDataResolver(name string, fn DataResolver) ManagerOption {
 	}
 }
 
-type Manager struct {
-	Version              string
-	RegistrationDisabled bool
-	assets               embed.FS
-	templates            embed.FS
-	StaticData           map[string]any
-	dataResolvers        map[string]DataResolver
+func WithBaseHandlebarsTemplate(templates ...string) ManagerOption {
+	return func(o *managerOptions) {
+		o.baseHandlebarsTemplates = append(o.baseHandlebarsTemplates, templates...)
+	}
 }
 
-func NewManager(appVersion string, assets, templates embed.FS, staticData map[string]any, opts ...ManagerOption) *Manager {
+func WithBaseJavascriptFiles(files ...string) ManagerOption {
+	return func(o *managerOptions) {
+		for i := range files {
+			files[i] = path.Join("js", files[i])
+		}
+		o.baseJavascriptFiles = append(o.baseJavascriptFiles, files...)
+	}
+}
+
+func WithBaseTemplates(templates ...string) ManagerOption {
+	return func(o *managerOptions) {
+		for i := range templates {
+			templates[i] = path.Join("templates", templates[i])
+		}
+		o.baseTemplates = append(o.baseTemplates, templates...)
+	}
+}
+
+type Manager struct {
+	Version                 string
+	RegistrationDisabled    bool
+	assets                  fs.FS
+	templates               fs.FS
+	StaticData              map[string]any
+	dataResolvers           map[string]DataResolver
+	baseHandlebarsTemplates []string
+	baseJavascriptFiles     []string
+	baseTemplates           []string
+}
+
+func NewManager(appVersion string, assets, templates fs.FS, staticData map[string]any, opts ...ManagerOption) *Manager {
 	opt := managerOptions{
 		dataResolvers: make(map[string]DataResolver),
 	}
@@ -72,37 +103,52 @@ func NewManager(appVersion string, assets, templates embed.FS, staticData map[st
 	}
 
 	return &Manager{
-		assets:        assets,
-		templates:     templates,
-		Version:       appVersion,
-		StaticData:    staticData,
-		dataResolvers: opt.dataResolvers,
+		assets:                  assets,
+		templates:               templates,
+		Version:                 appVersion,
+		StaticData:              staticData,
+		dataResolvers:           opt.dataResolvers,
+		baseHandlebarsTemplates: opt.baseHandlebarsTemplates,
+		baseJavascriptFiles:     opt.baseJavascriptFiles,
+		baseTemplates:           opt.baseTemplates,
 	}
+}
+
+func exists(fs fs.FS, name string) bool {
+	fh, err := fs.Open(name)
+	if err == nil {
+		fh.Close()
+		return true
+	}
+	return false
 }
 
 // maybe it would be better to change additionalTemplates to functional options, so more JS, CSS files, etc. but this will work for now until a need arises
 func (m *Manager) Template(name string, opts ...TemplateOption) (*template.Template, *CtxConstructor, error) {
-	opts = append(opts, WithHandlebarsTemplate("site/breadcrumbs")) // TODO: perhaps we need to move this out
+	opts = append(opts, WithHandlebarsTemplate(m.baseHandlebarsTemplates...))
 	var opt templateOptions
 	for _, o := range opts {
 		o(&opt)
 	}
 
-	jsFiles := []string{"js/site.js"}
+	var jsFiles []string
+	jsFiles = append(jsFiles, m.baseJavascriptFiles...)
 	// Auto-detect if a JS file needs to be loaded
-	_, err := m.assets.ReadFile(path.Join("js", name+".js"))
-	if err == nil {
+	if exists(m.assets, path.Join("js", name+".js")) {
 		jsFiles = append(jsFiles, path.Join("js", name+".js"))
 	}
 
-	// TODO: page specific css?
+	// Page specific css should likely be done inside the template itself in a
+	// block/sub-template unless that proves to be too unwieldly.
 
 	var hbTemplates []HBTemplate
 	for _, v := range opt.handlebarsTemplates {
-		data, err := m.templates.ReadFile(path.Join("templates", "handlebars", v+".html"))
+		fh, err := m.templates.Open(path.Join("handlebars", v+".html"))
 		if err != nil {
 			return nil, nil, err
 		}
+		data, _ := io.ReadAll(fh)
+		fh.Close()
 
 		hbTemplates = append(hbTemplates, HBTemplate{
 			Name: v,
@@ -110,10 +156,9 @@ func (m *Manager) Template(name string, opts ...TemplateOption) (*template.Templ
 		})
 	}
 
-	files := []string{
-		"templates/base.html",
-		path.Join("templates", name+".html"),
-	}
+	var files []string
+	files = append(files, m.baseTemplates...)
+	files = append(files, path.Join("templates", name+".html"))
 
 	for i := range opt.additionalTemplates {
 		files = append(files, path.Join("templates", opt.additionalTemplates[i]+".html"))
