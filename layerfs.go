@@ -2,7 +2,6 @@ package ui
 
 import (
 	"io/fs"
-	"log"
 	"path"
 	"strings"
 
@@ -50,7 +49,6 @@ func (s *RemovePathElementFS) Open(name string) (fs.File, error) {
 
 	fh, err := s.fs.Open(path.Join(append(pieces[0:s.position], pieces[s.position+1:]...)...))
 	if err != nil {
-		log.Println("Jason... " + err.Error())
 		if strings.Contains(err.Error(), "could not Open") {
 			err = fs.ErrNotExist
 		}
