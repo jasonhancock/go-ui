@@ -7,6 +7,8 @@ import (
 	"io/fs"
 	"path"
 	"strings"
+
+	"github.com/Masterminds/sprig"
 )
 
 type TemplateContext struct {
@@ -164,7 +166,7 @@ func (m *Manager) Template(name string, opts ...TemplateOption) (*template.Templ
 		files = append(files, path.Join("templates", opt.additionalTemplates[i]+".html"))
 	}
 
-	ts, err := template.New("base").ParseFS(m.templates, files...)
+	ts, err := template.New("base").Funcs(sprig.FuncMap()).ParseFS(m.templates, files...)
 	if err != nil {
 		return nil, nil, err
 	}
