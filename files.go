@@ -135,6 +135,10 @@ func (m *Manager) Template(name string, opts ...TemplateOption) (*template.Templ
 
 	var jsFiles []string
 	jsFiles = append(jsFiles, m.baseJavascriptFiles...)
+	for _, v := range opt.javascriptFiles {
+		jsFiles = append(jsFiles, path.Join("js", v))
+	}
+
 	// Auto-detect if a JS file needs to be loaded
 	if exists(m.assets, path.Join("js", name+".js")) {
 		jsFiles = append(jsFiles, path.Join("js", name+".js"))
@@ -194,6 +198,7 @@ func (t HBTemplate) ID() string {
 type templateOptions struct {
 	additionalTemplates []string
 	handlebarsTemplates []string
+	javascriptFiles     []string
 }
 
 type TemplateOption func(*templateOptions)
@@ -207,6 +212,12 @@ func WithAdditionalTemplates(templates ...string) TemplateOption {
 func WithHandlebarsTemplate(templates ...string) TemplateOption {
 	return func(o *templateOptions) {
 		o.handlebarsTemplates = append(o.handlebarsTemplates, templates...)
+	}
+}
+
+func WithJavascriptFiles(files ...string) TemplateOption {
+	return func(o *templateOptions) {
+		o.javascriptFiles = append(o.javascriptFiles, files...)
 	}
 }
 
